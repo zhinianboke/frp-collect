@@ -1,0 +1,330 @@
+<template>
+  <div class="page-container">
+    <div class="page-header">
+      <h1 class="page-title">HTTP链接管理</h1>
+      <p class="page-description">管理HTTP协议类型的链接配置</p>
+      <el-alert
+        v-if="!searchForm.server_id"
+        title="请先选择服务器"
+        type="info"
+        description="需要先选择一个服务器，然后点击搜索按钮来查看该服务器的HTTP链接"
+        show-icon
+        :closable="false"
+        style="margin-top: 10px"
+      />
+    </div>
+
+    <div class="links-container">
+      <!-- 搜索筛选 -->
+      <div class="search-container">
+        <el-form :model="searchForm" inline>
+          <el-form-item label="选择服务器" prop="server_id">
+            <el-select
+              v-model="searchForm.server_id"
+              placeholder="请先选择服务器"
+              clearable
+              style="width: 200px"
+              @change="handleServerChange"
+              :loading="cookiesLoading"
+            >
+              <el-option
+                v-for="server in serverList"
+                :key="server.id"
+                :label="`${server.name} (${server.ip})`"
+                :value="server.id"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item v-if="searchForm.server_id" label="连接状态">
+            <el-tag
+              :type="serverCookies ? 'success' : (cookiesLoading ? 'warning' : 'danger')"
+              size="small"
+            >
+              {{ cookiesLoading ? '正在连接...' : (serverCookies ? '已连接' : '连接失败') }}
+            </el-tag>
+          </el-form-item>
+          <el-form-item label="链接名称">
+            <el-input
+              v-model="searchForm.name"
+              placeholder="请输入链接名称"
+              clearable
+              @keyup.enter="handleSearch"
+            />
+          </el-form-item>
+          <el-form-item label="状态">
+            <el-select v-model="searchForm.status" placeholder="请选择状态" clearable style="width: 120px">
+              <el-option label="在线" value="online" />
+              <el-option label="离线" value="offline" />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <el-button
+              type="primary"
+              @click="handleSearch"
+              :disabled="!searchForm.server_id"
+            >
+              <el-icon><Search /></el-icon>
+              搜索
+            </el-button>
+            <el-button @click="resetSearch">重置</el-button>
+          </el-form-item>
+        </el-form>
+      </div>
+
+      <!-- HTTP链接列表 -->
+      <div class="table-container">
+        <el-table
+          v-loading="loading"
+          :data="linkList"
+          stripe
+          style="width: 100%"
+        >
+          <template #empty>
+            <el-empty description="暂无HTTP链接数据" />
+          </template>
+          <el-table-column prop="name" label="链接名称" min-width="180" />
+          <el-table-column prop="status" label="状态" width="100">
+            <template #default="{ row }">
+              <el-tag :type="row.status === 'online' ? 'success' : 'danger'">
+                {{ row.status === 'online' ? '在线' : '离线' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="custom_domains" label="自定义域名" min-width="200" />
+          <el-table-column prop="subdomain" label="子域名" width="120" />
+          <el-table-column prop="connections" label="连接数" width="80" />
+          <el-table-column prop="traffic_in_formatted" label="入站流量" width="100" />
+          <el-table-column prop="traffic_out_formatted" label="出站流量" width="100" />
+          <el-table-column prop="client_version" label="客户端版本" width="100" />
+          <el-table-column prop="last_start_time" label="最后连接" width="120" />
+        </el-table>
+
+        <!-- 分页 -->
+        <div class="pagination-container">
+          <el-pagination
+            v-model:current-page="pagination.page"
+            v-model:page-size="pagination.pageSize"
+            :total="pagination.total"
+            :page-sizes="[10, 20, 50, 100]"
+            layout="total, sizes, prev, pager, next, jumper"
+            @size-change="loadLinks"
+            @current-change="loadLinks"
+          />
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, reactive, onMounted } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Search } from '@element-plus/icons-vue'
+import { getServers } from '@/api/servers'
+import { getServerCookies, getServerLinks } from '@/api/frp-cookies'
+
+// 响应式数据
+const loading = ref(false)
+const saving = ref(false)
+const linkList = ref([])
+const serverList = ref([])
+const cookiesLoading = ref(false)
+const serverCookies = ref(null)
+
+// 搜索表单
+const searchForm = reactive({
+  server_id: null,
+  name: '',
+  status: ''
+})
+
+// 分页
+const pagination = reactive({
+  page: 1,
+  pageSize: 20,
+  total: 0
+})
+
+// 加载HTTP链接列表
+const loadLinks = async () => {
+  // 检查是否选择了服务器
+  if (!searchForm.server_id) {
+    ElMessage.warning('请先选择服务器')
+    return
+  }
+
+  // 检查是否有cookies
+  if (!serverCookies.value) {
+    ElMessage.warning('请等待服务器连接完成')
+    return
+  }
+
+  try {
+    loading.value = true
+
+    // 使用新的API获取真实的FRP链接数据
+    const response = await getServerLinks(searchForm.server_id, 'http')
+
+    if (response.success) {
+      let links = response.data.links || []
+
+      // 应用前端筛选
+      if (searchForm.name) {
+        links = links.filter(link =>
+          link.name && link.name.toLowerCase().includes(searchForm.name.toLowerCase())
+        )
+      }
+
+      if (searchForm.status) {
+        links = links.filter(link => link.status === searchForm.status)
+      }
+
+      // 应用分页
+      const startIndex = (pagination.page - 1) * pagination.pageSize
+      const endIndex = startIndex + pagination.pageSize
+      const paginatedLinks = links.slice(startIndex, endIndex)
+
+      linkList.value = paginatedLinks
+      pagination.total = links.length
+
+      ElMessage.success(`成功获取 ${links.length} 个HTTP链接`)
+    } else {
+      ElMessage.error(`获取HTTP链接失败: ${response.message}`)
+      linkList.value = []
+      pagination.total = 0
+    }
+  } catch (error: any) {
+    const errorMsg = error.response?.data?.detail || error.message || '加载HTTP链接列表失败'
+    ElMessage.error(errorMsg)
+    linkList.value = []
+    pagination.total = 0
+  } finally {
+    loading.value = false
+  }
+}
+
+// 加载服务器列表
+const loadServers = async () => {
+  try {
+    const response = await getServers()
+
+    if (response) {
+      // API响应直接就是数据对象，不需要 .data
+      if (response.items) {
+        serverList.value = response.items
+      } else if (response.data && response.data.items) {
+        serverList.value = response.data.items
+      } else {
+        serverList.value = []
+      }
+    } else {
+      serverList.value = []
+    }
+  } catch (error: any) {
+    ElMessage.error('加载服务器列表失败')
+    serverList.value = []
+  }
+}
+
+// 获取服务器cookies
+const getCookiesForServer = async (serverId) => {
+  try {
+    cookiesLoading.value = true
+
+    const response = await getServerCookies(serverId)
+
+    if (response.success) {
+      serverCookies.value = response.data.cookies
+      const fromCache = response.data.from_cache
+
+      ElMessage.success(`服务器cookies获取成功 ${fromCache ? '(来自缓存)' : '(重新登录)'}`)
+    } else {
+      ElMessage.error(`获取cookies失败: ${response.message}`)
+    }
+  } catch (error) {
+    const errorMsg = error.response?.data?.detail || error.message || '获取cookies失败'
+    ElMessage.error(`获取cookies失败: ${errorMsg}`)
+  } finally {
+    cookiesLoading.value = false
+  }
+}
+
+// 服务器选择变化
+const handleServerChange = async () => {
+  // 清空链接列表和cookies
+  linkList.value = []
+  pagination.total = 0
+  serverCookies.value = null
+
+  // 如果选择了服务器，获取cookies
+  if (searchForm.server_id) {
+    await getCookiesForServer(searchForm.server_id)
+  }
+}
+
+// 搜索
+const handleSearch = () => {
+  pagination.page = 1
+  loadLinks()
+}
+
+// 重置搜索
+const resetSearch = () => {
+  Object.assign(searchForm, {
+    name: '',
+    status: ''
+  })
+  handleSearch()
+}
+
+// 初始化
+onMounted(async () => {
+  loadServers()
+})
+</script>
+
+<style scoped>
+.page-container {
+  padding: 20px;
+}
+
+.page-header {
+  margin-bottom: 20px;
+}
+
+.page-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: #303133;
+  margin: 0 0 8px 0;
+}
+
+.page-description {
+  color: #606266;
+  margin: 0 0 16px 0;
+}
+
+.links-container {
+  background: white;
+  border-radius: 8px;
+  padding: 20px;
+  box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.1);
+}
+
+.search-container {
+  margin-bottom: 20px;
+  padding: 16px;
+  background: #f8f9fa;
+  border-radius: 6px;
+}
+
+.table-container {
+  margin-top: 20px;
+}
+
+.pagination-container {
+  margin-top: 20px;
+  display: flex;
+  justify-content: center;
+}
+</style>

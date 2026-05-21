@@ -1,0 +1,127 @@
+/**
+ * 无障碍访问样式修复
+ * 解决Element Plus组件的无障碍访问问题
+ */
+
+/* 修复 aria-hidden 元素的焦点问题 */
+[aria-hidden="true"] *:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* 确保隐藏的弹出层不会保持焦点样式 */
+.el-popper[aria-hidden="true"] .el-dropdown-menu__item:focus,
+.el-popper[aria-hidden="true"] .el-dropdown-menu__item.is-active {
+  background-color: transparent !important;
+  color: inherit !important;
+  outline: none !important;
+}
+
+/* 修复下拉菜单项的焦点状态 */
+.el-dropdown-menu__item.is-active {
+  background-color: var(--el-dropdown-menuItem-hover-fill);
+  color: var(--el-dropdown-menuItem-hover-color);
+}
+
+/* 当下拉菜单隐藏时，移除所有焦点样式 */
+.el-dropdown__popper[aria-hidden="true"] .el-dropdown-menu__item {
+  background-color: transparent !important;
+  color: var(--el-text-color-regular) !important;
+}
+
+/* 修复弹出层过渡动画期间的焦点问题 */
+.el-zoom-in-top-leave-active[aria-hidden="true"] *:focus,
+.el-zoom-in-top-leave-to[aria-hidden="true"] *:focus {
+  outline: none !important;
+  background-color: transparent !important;
+}
+
+/* 确保屏幕阅读器正确处理隐藏元素 */
+[aria-hidden="true"] {
+  pointer-events: none;
+}
+
+/* 修复Element Plus组件的无障碍访问 */
+.el-popper.is-pure.is-light[aria-hidden="true"] {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 改善键盘导航体验 */
+.el-dropdown-menu__item:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -2px;
+}
+
+/* 确保焦点在正确的时机显示 */
+.el-dropdown-menu__item:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* 修复弹出层动画期间的可见性 */
+.el-popper.el-zoom-in-top-leave-active,
+.el-popper.el-zoom-in-top-leave-to {
+  pointer-events: none;
+}
+
+/* 改善高对比度模式下的可访问性 */
+@media (prefers-contrast: high) {
+  .el-dropdown-menu__item:focus-visible {
+    outline: 3px solid;
+    outline-offset: -3px;
+  }
+}
+
+/* 改善减少动画模式下的体验 */
+@media (prefers-reduced-motion: reduce) {
+  .el-popper {
+    transition: none !important;
+  }
+}
+
+/* 修复触摸设备上的焦点问题 */
+@media (hover: none) {
+  .el-dropdown-menu__item:focus {
+    background-color: var(--el-dropdown-menuItem-hover-fill);
+  }
+}
+
+/* 确保隐藏元素不会意外获得焦点 */
+[aria-hidden="true"] button,
+[aria-hidden="true"] input,
+[aria-hidden="true"] select,
+[aria-hidden="true"] textarea,
+[aria-hidden="true"] [tabindex] {
+  tabindex: -1;
+}
+
+/* 修复Element Plus特定组件的问题 */
+.el-dropdown__popper[aria-hidden="true"] .el-dropdown-menu__item {
+  pointer-events: none;
+  tabindex: -1;
+}
+
+/* 改善屏幕阅读器的体验 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 修复弹出层z-index问题可能导致的焦点问题 */
+.el-popper[aria-hidden="true"] {
+  z-index: -1 !important;
+}
+
+/* 确保过渡动画不会影响无障碍访问 */
+.el-popper.el-zoom-in-top-leave-active[aria-hidden="true"],
+.el-popper.el-zoom-in-top-leave-to[aria-hidden="true"] {
+  visibility: hidden;
+  pointer-events: none;
+}

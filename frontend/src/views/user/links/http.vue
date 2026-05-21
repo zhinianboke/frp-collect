@@ -1,0 +1,231 @@
+<template>
+  <div class="page-container">
+    <div class="page-header">
+      <h1 class="page-title">HTTP链接管理</h1>
+      <p class="page-description">管理HTTP协议类型的链接配置</p>
+      <el-alert
+        v-if="!searchForm.package_id"
+        title="请先选择套餐"
+        type="info"
+        description="需要先选择一个套餐，然后点击搜索按钮来查看该套餐的HTTP链接"
+        show-icon
+        :closable="false"
+        style="margin-top: 10px"
+      />
+    </div>
+
+    <div class="links-container">
+    <div class="search-container">
+      <el-form :model="searchForm" inline>
+        <el-form-item label="选择套餐" prop="package_id">
+          <el-select
+            v-model="searchForm.package_id"
+            placeholder="请先选择套餐"
+            clearable
+            style="width: 250px"
+            @change="handlePackageChange"
+            :loading="packagesLoading"
+          >
+            <el-option
+              v-for="pkg in packageList"
+              :key="pkg.id"
+              :label="`${pkg.username} - ${pkg.server_name}`"
+              :value="pkg.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="searchForm.package_id" label="连接状态">
+          <el-tag
+            :type="serverCookies ? 'success' : (cookiesLoading ? 'warning' : 'danger')"
+            size="small"
+          >
+            {{ cookiesLoading ? '正在连接...' : (serverCookies ? '已连接' : '连接失败') }}
+          </el-tag>
+        </el-form-item>
+        <el-form-item label="链接名称">
+          <el-input
+            v-model="searchForm.name"
+            placeholder="请输入链接名称"
+            clearable
+            @keyup.enter="handleSearch"
+          />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-select v-model="searchForm.status" placeholder="请选择状态" clearable style="width: 120px">
+            <el-option label="在线" value="online" />
+            <el-option label="离线" value="offline" />
+          </el-select>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" @click="handleSearch" :disabled="!searchForm.package_id || !serverCookies || cookiesLoading" :loading="cookiesLoading">
+            <el-icon><Search /></el-icon> 搜索
+          </el-button>
+          <el-button @click="resetSearch">重置</el-button>
+        </el-form-item>
+      </el-form>
+    </div>
+
+    <div class="table-container">
+      <el-table v-loading="loading" :data="linkList" stripe style="width: 100%">
+        <template #empty><el-empty description="暂无HTTP链接数据" /></template>
+        <el-table-column prop="name" label="链接名称" min-width="180" />
+        <el-table-column prop="status" label="状态" width="100">
+          <template #default="{ row }">
+            <el-tag :type="row.status === 'online' ? 'success' : 'danger'">
+              {{ row.status === 'online' ? '在线' : '离线' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="custom_domain" label="自定义域名" min-width="200" />
+        <el-table-column prop="connections" label="连接数" width="80" />
+        <el-table-column prop="traffic_in_formatted" label="入站流量" width="100" />
+        <el-table-column prop="traffic_out_formatted" label="出站流量" width="100" />
+        <el-table-column prop="client_version" label="客户端版本" width="100" />
+        <el-table-column prop="last_start_time" label="最后连接" width="120" />
+      </el-table>
+
+      <div class="pagination-container">
+        <el-pagination
+          v-model:current-page="pagination.page"
+          v-model:page-size="pagination.pageSize"
+          :total="pagination.total"
+          :page-sizes="[10, 20, 50, 100]"
+          layout="total, sizes, prev, pager, next, jumper"
+          @size-change="loadLinks"
+          @current-change="loadLinks"
+        />
+      </div>
+    </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, reactive, onMounted } from 'vue'
+import { ElMessage } from 'element-plus'
+import { Search } from '@element-plus/icons-vue'
+import { getUserPackages } from '@/api/purchase'
+import { getServerCookies, getServerLinks } from '@/api/frp-cookies'
+
+const loading = ref(false)
+const linkList = ref([])
+const packageList = ref([])
+const packagesLoading = ref(false)
+const cookiesLoading = ref(false)
+const serverCookies = ref(null)
+const currentServerId = ref(null)
+
+const searchForm = reactive({ package_id: null, name: '', status: '' })
+const pagination = reactive({ page: 1, pageSize: 20, total: 0 })
+
+const loadLinks = async () => {
+  if (!searchForm.package_id || !serverCookies.value || !currentServerId.value) {
+    ElMessage.warning('请先选择套餐并等待连接完成')
+    return
+  }
+
+  try {
+    loading.value = true
+    const response = await getServerLinks(currentServerId.value, 'http', searchForm.package_id)
+
+    if (response.success) {
+      let links = response.data.links || []
+      if (searchForm.name) links = links.filter(link => link.name && link.name.toLowerCase().includes(searchForm.name.toLowerCase()))
+      if (searchForm.status) links = links.filter(link => link.status === searchForm.status)
+
+      const startIndex = (pagination.page - 1) * pagination.pageSize
+      const endIndex = startIndex + pagination.pageSize
+      linkList.value = links.slice(startIndex, endIndex)
+      pagination.total = links.length
+
+      ElMessage.success(`成功获取 ${links.length} 个HTTP链接`)
+    } else {
+      ElMessage.error(`获取HTTP链接失败: ${response.message}`)
+      linkList.value = []
+      pagination.total = 0
+    }
+  } catch (error: any) {
+    ElMessage.error(error.response?.data?.detail || error.message || '加载HTTP链接列表失败')
+    linkList.value = []
+    pagination.total = 0
+  } finally {
+    loading.value = false
+  }
+}
+
+const loadPackages = async () => {
+  try {
+    packagesLoading.value = true
+    const response = await getUserPackages()
+    packageList.value = response?.items || []
+  } catch (error) {
+    ElMessage.error('加载套餐列表失败')
+    packageList.value = []
+  } finally {
+    packagesLoading.value = false
+  }
+}
+
+const handleSearch = () => {
+  pagination.page = 1
+  loadLinks()
+}
+
+const handlePackageChange = async () => {
+  linkList.value = []
+  pagination.total = 0
+  serverCookies.value = null
+  currentServerId.value = null
+
+  if (searchForm.package_id) {
+    const selectedPackage = packageList.value.find(pkg => pkg.id === searchForm.package_id)
+    if (selectedPackage?.server_id) {
+      currentServerId.value = selectedPackage.server_id
+      await getCookiesForServer(selectedPackage.server_id)
+    } else {
+      ElMessage.warning('该套餐没有关联的服务器')
+    }
+  }
+}
+
+const getCookiesForServer = async (serverId) => {
+  try {
+    cookiesLoading.value = true
+    const response = await getServerCookies(serverId)
+    if (response.success) {
+      serverCookies.value = response.data.cookies
+      ElMessage.success(`服务器cookies获取成功 ${response.data.from_cache ? '(来自缓存)' : '(重新登录)'}`)
+    } else {
+      ElMessage.error(`获取cookies失败: ${response.message}`)
+    }
+  } catch (error) {
+    ElMessage.error(`获取cookies失败: ${error.response?.data?.detail || error.message || '未知错误'}`)
+  } finally {
+    cookiesLoading.value = false
+  }
+}
+
+const resetSearch = () => {
+  Object.assign(searchForm, { package_id: null, name: '', status: '' })
+  linkList.value = []
+  pagination.total = 0
+  serverCookies.value = null
+  currentServerId.value = null
+}
+
+onMounted(async () => {
+  loadPackages()
+})
+</script>
+
+<style scoped>
+.page-container { padding: 20px; }
+.page-header { margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid #e4e7ed; }
+.page-title { margin: 0 0 8px 0; font-size: 24px; font-weight: 600; color: #303133; }
+.page-description { margin: 0; font-size: 14px; color: #606266; }
+.links-container { padding: 0; }
+.search-container { margin-bottom: 20px; }
+.table-container { background: #fff; border-radius: 4px; }
+.pagination-container { margin-top: 20px; display: flex; justify-content: center; }
+</style>
+

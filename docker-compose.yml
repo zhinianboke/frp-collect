@@ -1,0 +1,143 @@
+services:
+  # MySQL 数据库
+  mysql:
+    image: mysql:8.0
+    container_name: frp-mysql
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Shanghai
+      - MYSQL_ROOT_PASSWORD=${DB_ROOT_PASSWORD:-frp_root_123456}
+      - MYSQL_DATABASE=${DB_NAME:-frp_collect}
+      - MYSQL_USER=${DB_USER:-frpuser}
+      - MYSQL_PASSWORD=${DB_PASSWORD:-frp_password_123456}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --default-authentication-plugin=mysql_native_password
+    networks:
+      - frp-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${DB_ROOT_PASSWORD:-frp_root_123456}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # Redis 缓存
+  redis:
+    image: redis:7-alpine
+    container_name: frp-redis
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Shanghai
+    command: redis-server --requirepass ${REDIS_PASSWORD:-frp_redis_123456} --appendonly yes
+    volumes:
+      - redis_data:/data
+    networks:
+      - frp-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-frp_redis_123456}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Python 后端（集成定时任务）
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: production
+      args:
+        - BUILD_ENV=${BUILD_ENV:-production}
+    container_name: frp-backend
+    restart: unless-stopped
+    ports:
+      - "${BACKEND_PORT:-9050}:8000"
+    environment:
+      # 基础配置
+      - TZ=Asia/Shanghai
+      - PYTHONPATH=/app
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      - DEBUG=${DEBUG:-false}
+
+      # 数据库配置
+      - DB_HOST=${DB_HOST:-mysql}
+      - DB_PORT=3306
+      - DB_NAME=${DB_NAME:-frp_collect}
+      - DB_USER=${DB_USER:-frpuser}
+      - DB_PASSWORD=${DB_PASSWORD:-frp_password_123456}
+
+      # Redis配置
+      - REDIS_HOST=${REDIS_HOST:-redis}
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-frp_redis_123456}
+      - REDIS_DB=${REDIS_DB:-0}
+
+      # JWT配置
+      - JWT_SECRET=${JWT_SECRET:-your-secret-key-change-in-production}
+      - JWT_ALGORITHM=${JWT_ALGORITHM:-HS256}
+      - JWT_EXPIRE_HOURS=${JWT_EXPIRE_HOURS:-24}
+
+      # 系统配置
+      - MAX_UPLOAD_SIZE=${MAX_UPLOAD_SIZE:-10485760}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    volumes:
+      - ./backend/app:/app/app:ro
+      - ./backend/static:/app/static
+      - ./backend/uploads:/app/uploads
+      - ./logs/backend:/app/logs
+      - ./downloads:/app/downloads
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - frp-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Vue3 前端
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: production
+      args:
+        - BUILD_ENV=${BUILD_ENV:-production}
+        - API_BASE_URL=http://localhost:${BACKEND_PORT:-9050}/api
+        - BACKEND_PORT=${BACKEND_PORT:-9050}
+        - FRONTEND_PORT=${FRONTEND_PORT:-4080}
+    container_name: frp-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-4080}:80"
+    environment:
+      - TZ=Asia/Shanghai
+      - NODE_ENV=${NODE_ENV:-production}
+    volumes:
+      - ./logs/nginx:/var/log/nginx
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - frp-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  mysql_data:
+  redis_data:
+
+networks:
+  frp-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

@@ -1,0 +1,15 @@
+# Android FRP客户端配置文件
+# 此文件将被自动生成
+
+serverAddr = "example.com"
+serverPort = 7000
+user = "example_user"
+metadatas.token = "example_token"
+
+# 代理配置示例
+[[proxies]]
+name = "example_proxy"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 8080
+remotePort = 6001
